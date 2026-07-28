@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIMBAP TYPE</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23111'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23FFD02F' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+  :root{ --yellow:#FFD02F; --cream:#F6F1E6; --stage:#2431F5; }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html,body{ height:100%; overflow:hidden; }
+  body{
+    font-family:"Helvetica Neue", Helvetica, Arial, "Apple SD Gothic Neo", sans-serif;
+    background:#0B0D0A; color:var(--cream);
+    transition:background-color 1.4s cubic-bezier(.6,0,.3,1);
+    -webkit-user-select:none; user-select:none;
+  }
+  body[data-mode="rolling"], body[data-mode="rolled"]{ background:var(--stage); }
+
+  canvas{ position:fixed; inset:0; width:100vw; height:100vh; display:block; touch-action:none; }
+  #edit2d{ z-index:2; transition:opacity .5s ease; }
+  #gl{ z-index:3; opacity:0; pointer-events:none; transition:opacity .5s ease; }
+  body[data-mode="rolling"] #edit2d, body[data-mode="rolled"] #edit2d{ opacity:0; pointer-events:none; }
+  body[data-mode="rolling"] #gl, body[data-mode="rolled"] #gl{ opacity:1; pointer-events:auto; }
+
+  .mark{ position:fixed; top:24px; left:26px; z-index:10;
+    font-size:14px; font-weight:900; letter-spacing:.02em; }
+  .mark b{ color:var(--yellow); }
+
+  .typebox{ position:fixed; top:22px; left:50%; transform:translateX(-50%); z-index:10; text-align:center; }
+  .typebox input{
+    width:min(42vw,380px); background:transparent; border:none; outline:none;
+    border-bottom:3px solid var(--yellow); color:var(--cream);
+    font-family:inherit; font-weight:800; font-size:22px; text-align:center;
+    letter-spacing:.06em; padding:3px 8px; caret-color:var(--yellow); border-radius:0;
+  }
+  .typebox input::placeholder{ color:rgba(246,241,230,.42); font-weight:700; }
+  .typebox input:focus{ border-bottom-color:var(--cream); }
+  .typebox label{ display:block; margin-top:7px; cursor:text;
+    font-size:10px; font-weight:700; letter-spacing:.24em; opacity:.5; }
+  /* nudge the empty field until something is typed */
+  .typebox.empty input{ animation:blink 1.7s ease-in-out infinite; }
+  @keyframes blink{ 0%,100%{ border-bottom-color:var(--yellow); } 50%{ border-bottom-color:rgba(255,208,47,.22); } }
+
+  aside{ position:fixed; left:22px; top:50%; transform:translateY(-50%); z-index:10;
+    display:flex; flex-direction:column; gap:6px; }
+  .chip{
+    display:flex; align-items:center; gap:10px; border:none; cursor:grab; touch-action:none;
+    background:transparent; color:var(--cream); font-family:inherit;
+    font-weight:700; font-size:13px; letter-spacing:.01em; padding:5px 12px 5px 6px;
+    border-radius:999px; width:max-content;
+    transition:transform .16s cubic-bezier(.3,1.6,.5,1), background .16s ease;
+  }
+  .chip svg{ display:block; border-radius:3px; }
+  .chip:hover{ transform:translateX(6px); background:rgba(246,241,230,.08); }
+  .chip.on{ background:var(--cream); color:#101010; transform:translateX(9px); }
+  .chip:active{ cursor:grabbing; }
+
+  .actions{ position:fixed; right:30px; bottom:30px; z-index:10;
+    display:flex; flex-direction:column; align-items:flex-end; gap:10px; }
+  .count{ font-size:12px; font-weight:700; letter-spacing:.1em; opacity:.75; }
+  .count b{ color:var(--yellow); }
+  .btn{
+    border:none; cursor:pointer; font-family:inherit; font-weight:900; font-size:15px;
+    letter-spacing:.02em; padding:15px 30px; border-radius:999px;
+    background:var(--yellow); color:#101010;
+    transition:transform .18s cubic-bezier(.3,1.7,.5,1), background .25s ease, opacity .25s ease;
+  }
+  .btn:hover{ transform:scale(1.05); }
+  .btn:disabled{ background:#33362f; color:#7b7d77; cursor:not-allowed; transform:none; }
+  .btn.ghost{ background:transparent; color:var(--cream); box-shadow:inset 0 0 0 2.5px var(--cream); }
+
+  .edit-ui{ transition:opacity .35s ease; }
+  body[data-mode="rolling"] .edit-ui, body[data-mode="rolled"] .edit-ui{ opacity:0; pointer-events:none !important; }
+  .rolled-ui{ position:fixed; left:50%; bottom:30px; transform:translateX(-50%); z-index:10;
+    opacity:0; pointer-events:none; transition:opacity .6s ease .6s; }
+  body[data-mode="rolled"] .rolled-ui{ opacity:1; pointer-events:auto; }
+
+  #ghost{ position:fixed; z-index:50; pointer-events:none; display:none;
+    transform:translate(-50%,-140%); filter:drop-shadow(0 8px 18px rgba(0,0,0,.5)); }
+  body:not([data-mode="edit"]) #ghost{ display:none !important; }
+
+  html.notrans *{ transition:none !important; animation:none !important; }
+
+  @media (max-width:760px){
+    .mark{ top:16px; left:16px; font-size:12px; }
+    .typebox{ top:44px; width:100%; }
+    .typebox input{ width:82vw; font-size:19px; }
+    aside{ left:0; right:0; top:auto; bottom:22px; transform:none; flex-direction:row;
+      overflow-x:auto; padding:0 14px; gap:4px; scrollbar-width:none; }
+    aside::-webkit-scrollbar{ display:none; }
+    .chip{ flex:none; padding:6px 12px 6px 7px; }
+    .actions{ right:14px; bottom:78px; }
+    .btn{ font-size:13px; padding:13px 22px; }
+    .rolled-ui{ bottom:24px; }
+  }
+</style>
+</head>
+<body data-mode="edit">
+
+<canvas id="edit2d"></canvas>
+<canvas id="gl"></canvas>
+
+<div class="mark">GIMBAP <b>TYPE</b></div>
+
+<div class="typebox edit-ui">
+  <input id="txt" maxlength="8" spellcheck="false" autocomplete="off" autofocus
+         placeholder="글자를 입력하세요">
+  <label for="txt">여기에 타이핑 &middot; 최대 8자</label>
+</div>
+
+<aside class="edit-ui" id="rail"></aside>
+
+<div class="actions edit-ui">
+  <span class="count" id="count">재료 <b>0</b>/0</span>
+  <button class="btn" id="rollbtn" disabled>김밥 말기</button>
+</div>
+
+<div class="rolled-ui">
+  <button class="btn ghost" id="backbtn">← 다시 편집</button>
+</div>
+
+<div id="ghost"></div>
+
+<script src="glyphs.js"></script>
+<script src="three.min.js"></script>
+<script>
+const PI = Math.PI;
+const $ = s => document.querySelector(s);
+const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
+const lerp = (a,b,t)=>a+(b-a)*t;
+const easeIO = t=>t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+const easeOut = t=>1-Math.pow(1-t,3);
+
+const BAND = 0.16;   // ingredient thickness, as a fraction of the letter height
+
+/* ================= ingredients =================
+   strand = one filament of the ingredient.
+     o    lateral offset, in units of the half band (-1 .. 1)
+     w    width, in units of the full band
+     flat how squashed it is through the thickness of the roll (3D only)
+   |o|/2 + w/2 stays <= 0.5 so an ingredient never exceeds one stroke width. */
+const ING = [
+  { id:'egg', name:'계란', en:'EGG', strands:[
+    {o:0, w:1.00, flat:.38, c:'#F5B722'},
+    {o:0, w:0.72, flat:.40, c:'#FFD95E'},
+    {o:-.18, w:0.30, flat:.42, c:'#FFF3C4'},
+  ]},
+  { id:'danmuji', name:'단무지', en:'RADISH', strands:[
+    {o:0, w:1.00, flat:.80, c:'#D9C81C'},
+    {o:0, w:0.80, flat:.82, c:'#F7EE45'},
+    {o:-.22, w:0.26, flat:.84, c:'#FDF89E'},
+  ]},
+  { id:'carrot', name:'당근', en:'CARROT', strands:[
+    {o:-.62, w:0.34, flat:.92, c:'#F0500F'},
+    {o:0,    w:0.34, flat:.92, c:'#FF6A21'},
+    {o:.62,  w:0.34, flat:.92, c:'#FF853F'},
+  ]},
+  { id:'cucumber', name:'오이', en:'CUCUMBER', strands:[
+    {o:0, w:1.00, flat:.52, c:'#186B2C'},
+    {o:0, w:0.66, flat:.54, c:'#57A83C'},
+    {o:0, w:0.34, flat:.56, c:'#BFE477'},
+  ]},
+  { id:'spinach', name:'시금치', en:'SPINACH', strands:[
+    {o:-.72, w:0.24, flat:.55, c:'#0C6B2C'},
+    {o:-.25, w:0.26, flat:.55, c:'#14853A'},
+    {o:.25,  w:0.26, flat:.55, c:'#0E7431'},
+    {o:.72,  w:0.24, flat:.55, c:'#1B9B45'},
+  ]},
+  { id:'ham', name:'햄', en:'HAM', strands:[
+    {o:0, w:1.00, flat:.44, c:'#E85F80'},
+    {o:0, w:0.74, flat:.46, c:'#FF8FAA'},
+    {o:.20, w:0.22, flat:.48, c:'#FFC2D2'},
+  ]},
+  { id:'crab', name:'맛살', en:'CRAB STICK', strands:[
+    {o:0, w:1.00, flat:.78, c:'#EE2B1E'},
+    {o:0, w:0.70, flat:.80, c:'#FFF6EC'},
+    {o:.30, w:0.20, flat:.82, c:'#FF6A55'},
+  ]},
+  { id:'fishcake', name:'어묵', en:'FISH CAKE', strands:[
+    {o:0, w:1.00, flat:.50, c:'#C08A42'},
+    {o:0, w:0.74, flat:.52, c:'#E7BC7C'},
+    {o:-.16, w:0.34, flat:.54, c:'#F7DCB0'},
+  ]},
+  { id:'burdock', name:'우엉', en:'BURDOCK', strands:[
+    {o:-.44, w:0.40, flat:.58, c:'#7A4A22'},
+    {o:.44,  w:0.40, flat:.58, c:'#9C6733'},
+  ]},
+  { id:'kimchi', name:'김치', en:'KIMCHI', strands:[
+    {o:0, w:1.00, flat:.66, c:'#B21610'},
+    {o:-.14, w:0.62, flat:.68, c:'#E32A1C'},
+    {o:.30, w:0.26, flat:.70, c:'#FF6033'},
+  ]},
+];
+const INGMAP = Object.fromEntries(ING.map(g=>[g.id,g]));
+
+/* ================= state ================= */
+const state = {
+  text:'', layout:null, fills:[], pops:[],
+  mode:'edit', carry:null, sticky:null, hover:-1,
+  scale:1, ox:0, oy:0,
+};
+
+/* ================= geometry helper ================= */
+/* Offset a polyline sideways by d. Corners use the miter length so parallel
+   strands stay parallel instead of pinching where the stroke turns. */
+function offsetPts(pts, d, closed){
+  if(!d) return pts.map(p=>p.slice());
+  const n = pts.length, out = [];
+  const seg = i => {
+    const a = pts[i], b = pts[(i+1)%n];
+    const dx = b[0]-a[0], dy = b[1]-a[1], L = Math.hypot(dx,dy)||1;
+    return [-dy/L, dx/L];
+  };
+  for(let i=0;i<n;i++){
+    let nx=0, ny=0;
+    const prev = (i>0) ? seg(i-1) : (closed ? seg(n-1) : null);
+    const next = (i<n-1) ? seg(i) : (closed ? seg(n-1) : null);
+    if(prev && next){ nx = (prev[0]+next[0])/2; ny = (prev[1]+next[1])/2; }
+    else if(prev){ nx = prev[0]; ny = prev[1]; }
+    else if(next){ nx = next[0]; ny = next[1]; }
+    const m2 = nx*nx + ny*ny;
+    const k = m2 > 0.04 ? d/m2 : d/0.04;   // clamp the miter on hairpin corners
+    out.push([pts[i][0]+nx*k, pts[i][1]+ny*k]);
+  }
+  return out;
+}
+
+/* ================= 2D editor ================= */
+const cv = $('#edit2d'), ctx = cv.getContext('2d');
+let VW=0, VH=0, DPR=1;
+
+const seaweed = (()=>{
+  const c=document.createElement('canvas'); c.width=c.height=1024;
+  const g=c.getContext('2d');
+  g.fillStyle='#0c0f0b'; g.fillRect(0,0,1024,1024);
+  // stamped on a 3x3 wrap, or the tile edge shows as a seam across the background
+  for(let i=0;i<38;i++){
+    const x=Math.random()*1024, y=Math.random()*1024, r=60+Math.random()*180;
+    for(const dx of [-1024,0,1024]) for(const dy of [-1024,0,1024]){
+      const cx=x+dx, cy=y+dy;
+      if(cx<-r||cx>1024+r||cy<-r||cy>1024+r) continue;
+      const rg=g.createRadialGradient(cx,cy,0,cx,cy,r);
+      rg.addColorStop(0,'rgba(38,58,32,0.10)'); rg.addColorStop(1,'rgba(38,58,32,0)');
+      g.fillStyle=rg; g.fillRect(cx-r,cy-r,r*2,r*2);
+    }
+  }
+  for(let i=0;i<2600;i++){
+    g.fillStyle = Math.random()<.5 ? 'rgba(60,80,48,0.10)' : 'rgba(8,10,7,0.35)';
+    const s=.6+Math.random()*2.6;
+    g.fillRect(Math.random()*1024, Math.random()*1024, s, s);
+  }
+  return c;
+})();
+
+function resize2d(){
+  DPR = Math.min(devicePixelRatio||1, 2);
+  VW = innerWidth; VH = innerHeight;
+  cv.width = VW*DPR; cv.height = VH*DPR;
+  computeTransform();
+}
+
+function computeTransform(){
+  if(!state.layout) return;
+  const wide = VW>760;
+  const left = wide ? 200 : 22, right = wide ? 56 : 22;
+  const w = state.layout.width;
+  state.scale = clamp(Math.min((VW-left-right)/w, VH*0.46), 34, VH*0.52);
+  state.ox = left + (VW - left - right - w*state.scale)/2;
+  state.oy = (wide ? VH*0.5 : VH*0.46) - state.scale*0.5;
+}
+
+function rebuild(){
+  state.layout = window.GimbapFont.layoutText(state.text);
+  for(const st of state.layout.strokes){
+    const p = st.pts;
+    let L=0; for(let i=1;i<p.length;i++) L += Math.hypot(p[i][0]-p[i-1][0], p[i][1]-p[i-1][1]);
+    st.len = L;
+    st.closed = Math.hypot(p[0][0]-p[p.length-1][0], p[0][1]-p[p.length-1][1]) < 1e-4;
+  }
+  const n = state.layout.strokes.length;
+  state.fills = new Array(n).fill(null);
+  state.pops = new Array(n).fill(0);
+  state.hover = -1;
+  computeTransform();
+  updateCount();
+}
+
+const toPx = ([x,y]) => [state.ox + x*state.scale, state.oy + y*state.scale];
+
+function tracePath(pts, closed){
+  ctx.beginPath();
+  const [x0,y0] = toPx(pts[0]); ctx.moveTo(x0,y0);
+  for(let i=1;i<pts.length;i++){ const [x,y]=toPx(pts[i]); ctx.lineTo(x,y); }
+  if(closed) ctx.closePath();
+}
+
+function draw2d(now){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle = ctx.createPattern(seaweed,'repeat');
+  ctx.fillRect(0,0,VW,VH);
+  const vg = ctx.createRadialGradient(VW/2,VH/2,VH*0.2, VW/2,VH/2, Math.max(VW,VH)*0.75);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(0,0,0,0.45)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,VW,VH);
+
+  if(!state.layout) return;
+  const band = Math.max(10, state.scale*BAND), half = band/2;
+  ctx.lineCap='round'; ctx.lineJoin='round';
+
+  state.layout.strokes.forEach((st,i)=>{
+    const fill = state.fills[i];
+    const hov = state.hover===i;
+
+    if(!fill){
+      ctx.setLineDash([]);
+      ctx.strokeStyle = hov ? 'rgba(255,208,47,0.15)' : 'rgba(246,241,230,0.05)';
+      ctx.lineWidth = band;
+      tracePath(st.pts, st.closed); ctx.stroke();
+      ctx.strokeStyle = hov ? 'rgba(255,208,47,0.95)' : 'rgba(246,241,230,0.5)';
+      ctx.lineWidth = Math.max(3.5, band*0.15);
+      ctx.setLineDash([0.5, band*0.55]);
+      ctx.lineDashOffset = -(now*0.02) % 10000;
+      tracePath(st.pts, st.closed); ctx.stroke();
+      ctx.setLineDash([]);
+      return;
+    }
+
+    const g = INGMAP[fill];
+    const grow = easeOut(clamp((now - state.pops[i])/420, 0, 1));
+    const lenPx = st.len*state.scale + band;
+    ctx.setLineDash([Math.max(0.001, lenPx*grow), 1e6]);
+    ctx.lineDashOffset = 0;   // the empty-stroke branch leaves this marching
+    for(const s of g.strands){
+      const off = offsetPts(st.pts, s.o*half/state.scale, st.closed);
+      ctx.strokeStyle = s.c;
+      ctx.lineWidth = Math.max(1, s.w*band);
+      tracePath(off, st.closed); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if(hov && state.carry){
+      ctx.strokeStyle='rgba(246,241,230,0.9)'; ctx.lineWidth=2;
+      ctx.setLineDash([6,7]); tracePath(st.pts, st.closed); ctx.stroke(); ctx.setLineDash([]);
+    }
+  });
+}
+
+function nearestStroke(mx,my,maxDist){
+  if(!state.layout) return -1;
+  let best=-1, bd=maxDist*maxDist;
+  state.layout.strokes.forEach((st,i)=>{
+    const p = st.pts;
+    for(let k=1;k<p.length;k++){
+      const [ax,ay]=toPx(p[k-1]), [bx,by]=toPx(p[k]);
+      const dx=bx-ax, dy=by-ay;
+      const t = clamp(((mx-ax)*dx+(my-ay)*dy)/(dx*dx+dy*dy||1),0,1);
+      const qx=ax+dx*t-mx, qy=ay+dy*t-my;
+      const d=qx*qx+qy*qy;
+      if(d<bd){ bd=d; best=i; }
+    }
+  });
+  return best;
+}
+
+/* ================= rail ================= */
+function swatchSVG(g, w, h){
+  const half = h/2;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`;
+  s += `<rect width="${w}" height="${h}" fill="#14170f"/>`;
+  for(const st of g.strands){
+    const hh = st.w*half*2, y = half + st.o*half - hh/2;
+    s += `<rect x="0" y="${y.toFixed(2)}" width="${w}" height="${hh.toFixed(2)}" rx="${Math.min(hh/2,3).toFixed(2)}" fill="${st.c}"/>`;
+  }
+  return s + '</svg>';
+}
+
+const rail = $('#rail'), ghost = $('#ghost');
+for(const g of ING){
+  const b = document.createElement('button');
+  b.className = 'chip';
+  b.dataset.id = g.id;
+  b.innerHTML = swatchSVG(g, 40, 16) + `<span>${g.name}</span>`;
+  rail.appendChild(b);
+}
+
+function setCarry(id){
+  state.carry = id;
+  document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on', c.dataset.id===id));
+  if(id){ ghost.style.display='block'; ghost.innerHTML = swatchSVG(INGMAP[id], 62, 22); }
+  else ghost.style.display='none';
+}
+const moveGhost = (x,y)=>{ ghost.style.left=x+'px'; ghost.style.top=y+'px'; };
+
+function place(idx, id){
+  state.fills[idx] = id;
+  state.pops[idx] = performance.now();
+  updateCount();
+}
+
+let drag = null;
+rail.addEventListener('pointerdown', e=>{
+  const chip = e.target.closest('.chip'); if(!chip) return;
+  e.preventDefault();
+  drag = { id:chip.dataset.id, sx:e.clientX, sy:e.clientY, t0:performance.now(), moved:false };
+  setCarry(drag.id); moveGhost(e.clientX, e.clientY);
+});
+addEventListener('pointermove', e=>{
+  if(state.mode!=='edit') return;
+  if(drag || state.carry){
+    if(drag && Math.hypot(e.clientX-drag.sx, e.clientY-drag.sy)>6) drag.moved = true;
+    moveGhost(e.clientX, e.clientY);
+    state.hover = nearestStroke(e.clientX, e.clientY, 72);
+  } else {
+    state.hover = nearestStroke(e.clientX, e.clientY, 52);
+    cv.style.cursor = state.hover>=0 && state.fills[state.hover] ? 'pointer' : 'default';
+  }
+});
+addEventListener('pointerup', e=>{
+  if(state.mode!=='edit' || !drag) return;
+  if(!drag.moved && performance.now()-drag.t0 < 300){
+    if(state.sticky === drag.id){ state.sticky = null; setCarry(null); }
+    else { state.sticky = drag.id; setCarry(drag.id); moveGhost(e.clientX, e.clientY); }
+  } else {
+    const idx = nearestStroke(e.clientX, e.clientY, 72);
+    if(idx>=0) place(idx, drag.id);
+    setCarry(state.sticky);
+  }
+  drag = null;
+});
+cv.addEventListener('pointerdown', e=>{
+  if(state.mode!=='edit') return;
+  const idx = nearestStroke(e.clientX, e.clientY, state.carry ? 72 : 46);
+  if(state.carry){
+    if(idx>=0) place(idx, state.carry);
+    else { state.sticky = null; setCarry(null); }
+  } else if(idx>=0 && state.fills[idx]){
+    state.fills[idx] = null; updateCount();
+  }
+});
+addEventListener('keydown', e=>{ if(e.key==='Escape'){ state.sticky=null; setCarry(null); } });
+
+/* ================= count / input ================= */
+const rollbtn = $('#rollbtn'), countEl = $('#count'), txt = $('#txt');
+function updateCount(){
+  const total = state.layout ? state.layout.strokes.length : 0;
+  const done = state.fills.filter(Boolean).length;
+  countEl.innerHTML = `재료 <b>${done}</b>/${total}`;
+  rollbtn.disabled = !(total>0 && done===total);
+  txt.parentElement.classList.toggle('empty', total===0);
+}
+txt.addEventListener('input', ()=>{ state.text = txt.value; rebuild(); });
+txt.addEventListener('keydown', e=>{ if(e.key==='Enter'){ txt.blur(); if(!rollbtn.disabled) startRoll(); } });
+
+/* ================= 3D =================
+   The roll is hollow: only the ingredient strands are built, bent around an
+   imaginary cylinder. No nori tube, no end caps — you see straight through it. */
+const glcv = $('#gl');
+// resting angle — turned well toward the cut end so the spiral and its hollow core read
+const YAW = 0.88, TILT = 0.22;
+const PITCH = 1.8;              // radial gap between turns of the spiral
+const HOLE = 1.6;               // radius the spiral stops at, leaving the core empty
+const TURNS_MIN = 1.2;          // never less than a closed ring, however short the word
+let R3 = null;
+
+function disposeScene(){
+  if(!R3) return;
+  R3.scene.traverse(o=>{
+    if(o.geometry) o.geometry.dispose();
+    if(o.material) (Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.dispose());
+  });
+  R3.renderer.dispose();
+  R3 = null;
+}
+
+function resamplePts(pts, step){
+  const out=[[...pts[0]]];
+  let prev=pts[0], acc=0;
+  for(let i=1;i<pts.length;i++){
+    let a=prev; const b=pts[i];
+    let seg=Math.hypot(b[0]-a[0], b[1]-a[1]);
+    while(acc+seg>=step){
+      const t=(step-acc)/seg;
+      const nx=a[0]+(b[0]-a[0])*t, ny=a[1]+(b[1]-a[1])*t;
+      out.push([nx,ny]); a=[nx,ny]; seg=Math.hypot(b[0]-a[0], b[1]-a[1]); acc=0;
+    }
+    acc+=seg; prev=b;
+  }
+  const last=pts[pts.length-1], lo=out[out.length-1];
+  if(Math.hypot(lo[0]-last[0], lo[1]-last[1])>1e-6) out.push([...last]);
+  return out;
+}
+
+function buildScene(){
+  disposeScene();
+  const ws = 10;                          // letter height in world units
+  const textW = state.layout.width * ws;
+  const band = BAND*ws;
+  // The word wraps around the circumference as a spiral, the way nori actually rolls:
+  // a longer word means more turns, not a longer tube, so the roll stays chunky and
+  // keeps its hollow core. Solving arc = π(Rout² - hole²)/pitch for Rout.
+  // A short word has too little arc to close a ring at full size, so the hole and the
+  // pitch shrink together until TURNS_MIN fits — arc = π·n·(2·hole + n·pitch).
+  const f = Math.min(1, textW/(PI*TURNS_MIN*(2*HOLE + TURNS_MIN*PITCH)));
+  const hole = HOLE*f, pitch = PITCH*f;
+  const Rout = Math.sqrt(textW*pitch/PI + hole*hole);
+  // a one-glyph word makes a small roll; thin the fillings so they can't swallow the core
+  const half = Math.min(band/2, Rout*0.42);
+
+  const renderer = new THREE.WebGLRenderer({canvas:glcv, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth, innerHeight);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, innerWidth/innerHeight, 2, 600);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 1.25));
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x6a7a58, 1.3));
+  const d1 = new THREE.DirectionalLight(0xffffff, 2.0); d1.position.set(5,9,14); scene.add(d1);
+  const d2 = new THREE.DirectionalLight(0xfff0cd, 1.0); d2.position.set(-10,4,7); scene.add(d2);
+  const d3 = new THREE.DirectionalLight(0xc6dcff, 0.9); d3.position.set(2,-8,-10); scene.add(d3);
+
+  const outer = new THREE.Group(), spin = new THREE.Group(),
+        lay = new THREE.Group(), roll = new THREE.Group();
+  outer.add(spin); spin.add(lay); lay.add(roll); scene.add(outer);
+
+  const morphs = [];
+  const addMorph = mesh => {
+    morphs.push({mesh, base: mesh.geometry.attributes.position.array.slice()});
+    roll.add(mesh);
+  };
+  const squash = (geo, flat) => {
+    const a = geo.attributes.position.array;
+    for(let i=2;i<a.length;i+=3) a[i] *= flat;
+    return geo;
+  };
+
+  state.layout.strokes.forEach((st,i)=>{
+    const id = state.fills[i]; if(!id) return;
+    const g = INGMAP[id];
+    // Strands are drawn as concentric stripes when seen from above, so on the roll
+    // they must be stacked outward — otherwise the narrow ones sit buried inside
+    // the wide one and every ingredient renders as a plain single-colour tube.
+    const top = Math.max(...g.strands.map(s => s.w*half*s.flat));
+    g.strands.forEach((s,k)=>{
+      const mat = new THREE.MeshLambertMaterial({color:s.c});
+      const r = Math.max(0.06, s.w*half);
+      const zk = top - r*s.flat + k*0.012;
+      const off = offsetPts(st.pts, s.o*half/ws, st.closed);
+      const pts = resamplePts(off, 0.05);
+      const v3 = pts.map(([fx,fy]) => new THREE.Vector3(
+        (fx - state.layout.width/2)*ws, (0.5-fy)*ws, 0));
+      if(st.closed && v3.length>3) v3.pop();
+      const curve = new THREE.CatmullRomCurve3(v3, st.closed, 'centripetal');
+      const segs = clamp(Math.round(st.len*ws*3), 16, 200);
+      const tube = squash(new THREE.TubeGeometry(curve, segs, r, 10, st.closed), s.flat);
+      tube.translate(0,0,zk);
+      addMorph(new THREE.Mesh(tube, mat));
+      if(!st.closed){
+        for(const end of [v3[0], v3[v3.length-1]]){
+          const sp = squash(new THREE.SphereGeometry(r*0.97, 12, 9), s.flat);
+          sp.translate(end.x, end.y, zk);
+          addMorph(new THREE.Mesh(sp, mat));
+        }
+      }
+    });
+  });
+
+  // once rolled the tube lies along X: length = letter height, radius = Rout
+  const outR = Rout + half;
+  const tanV = Math.tan(camera.fov*PI/360);
+  const fit = (hw,hh)=> Math.max(hh/tanV, hw/(tanV*camera.aspect));
+  const camFlat = ()=> fit(textW*0.60, ws*0.85) + 3;
+  const camRoll = ()=>{
+    const L = ws/2;
+    const hw = L*Math.cos(YAW) + outR, hh = L*Math.sin(TILT) + outR;
+    return fit(hw*0.9, hh*0.94) + outR + L*Math.sin(YAW);
+  };
+  camera.position.set(0,0,camFlat());
+
+  R3 = { renderer, scene, camera, outer, spin, lay, roll, morphs,
+         Rout, pitch, textW, camFlat, camRoll,
+         t:0, spinVel:0, yawVel:0, lastTouch:0 };
+  updateBend(0);
+}
+
+/* Roll the sheet into an Archimedean spiral. Radius shrinks with arc length as
+   r(s) = sqrt(R² - (P/π)·s), which keeps the turns exactly PITCH apart. Scaling
+   R and P by 1/t unrolls it: at t→0 the spiral is so wide it is indistinguishable
+   from the flat sheet, so the same formula covers the whole animation. */
+function updateBend(t){
+  const {morphs, roll, Rout, pitch, textW} = R3;
+  R3.t = t;
+  const k = 1/Math.max(t, 0.002);
+  const R = Rout*k, P = pitch*k, c = P/PI, w = 2*PI/P;
+  for(const {mesh, base} of morphs){
+    const a = mesh.geometry.attributes.position.array;
+    if(t<=0) a.set(base);
+    else{
+      for(let i=0;i<a.length;i+=3){
+        const s = base[i] + textW/2;
+        const r = Math.sqrt(Math.max(1e-6, R*R - c*s));
+        const th = w*(R - r);
+        const rho = r + base[i+2];
+        a[i]   = rho*Math.sin(th);
+        a[i+1] = base[i+1];
+        a[i+2] = rho*Math.cos(th) - R;
+      }
+    }
+    mesh.geometry.attributes.position.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+  }
+  roll.position.x = -(1-t)*textW/2;
+  roll.position.z = t*Rout;
+}
+
+/* ================= transitions ================= */
+let anim = null;
+
+function startRoll(){
+  if(rollbtn.disabled) return;
+  buildScene();
+  document.body.dataset.mode = 'rolling';
+  state.mode = 'rolling';
+  anim = { from:0, to:1, dur:2400, t0:performance.now()+380, done:()=>{
+    document.body.dataset.mode = 'rolled';
+    state.mode = 'rolled';
+    R3.spinVel = 0.0034;
+    R3.lastTouch = -1e9;
+  }};
+}
+function applyRollPose(e){
+  const {camera, outer, lay, camFlat, camRoll} = R3;
+  camera.position.z = lerp(camFlat(), camRoll(), e);
+  lay.rotation.z = -e*PI/2;   // the tube stands up as it winds, then lies down
+  outer.rotation.y = e*YAW;
+  outer.rotation.x = e*TILT;
+}
+function unroll(){
+  if(!R3) return;
+  state.mode = 'rolling';
+  document.body.dataset.mode = 'rolling';
+  const sx = R3.spin.rotation.x;
+  anim = { from:R3.t, to:0, dur:1500, t0:performance.now(),
+    // unwind whatever the user spun to, or the word lands mirrored / upside-down
+    spinFrom:sx, spinTo:Math.round(sx/(2*PI))*2*PI,
+    yawFrom:((R3.outer.rotation.y % (2*PI)) + 3*PI) % (2*PI) - PI,
+    done:()=>{ document.body.dataset.mode='edit'; state.mode='edit'; }};
+}
+rollbtn.addEventListener('click', ()=>startRoll());
+$('#backbtn').addEventListener('click', ()=>unroll());
+
+/* horizontal drag = 360° yaw, vertical drag = spin around the roll's own axis */
+let g3 = null;
+glcv.addEventListener('pointerdown', e=>{
+  if(state.mode!=='rolled') return;
+  g3 = {x:e.clientX, y:e.clientY};
+  R3.spinVel = 0; R3.yawVel = 0;
+  glcv.setPointerCapture(e.pointerId);
+});
+glcv.addEventListener('pointermove', e=>{
+  if(!g3 || !R3) return;
+  const dx = e.clientX-g3.x, dy = e.clientY-g3.y;
+  g3 = {x:e.clientX, y:e.clientY};
+  R3.spin.rotation.x += dy*0.009;
+  R3.outer.rotation.y += dx*0.007;
+  R3.spinVel = dy*0.009; R3.yawVel = dx*0.007;
+  R3.lastTouch = performance.now();
+});
+addEventListener('pointerup', ()=>{ if(g3 && R3) R3.lastTouch = performance.now(); g3 = null; });
+
+/* ================= loop ================= */
+function loop(now){
+  requestAnimationFrame(loop);
+  if(state.mode==='edit') draw2d(now);
+
+  if(anim && R3){
+    const p = clamp((now-anim.t0)/anim.dur, 0, 1);
+    if(now>=anim.t0){
+      const e = easeIO(p);
+      const t = lerp(anim.from, anim.to, e);
+      updateBend(t);
+      applyRollPose(anim.to===1 ? e : t);
+      if(anim.to===0){
+        R3.spin.rotation.x = lerp(anim.spinFrom, anim.spinTo, e);
+        R3.outer.rotation.y = lerp(anim.yawFrom, 0, e);
+      }
+    }
+    if(p>=1){ const d = anim.done; anim = null; if(d) d(); }
+  }
+
+  if(R3 && state.mode!=='edit'){
+    if(state.mode==='rolled' && !g3){
+      R3.spin.rotation.x += R3.spinVel;
+      R3.outer.rotation.y += R3.yawVel;
+      R3.yawVel *= 0.94;
+      const idle = now - R3.lastTouch > 2500;
+      R3.spinVel = idle ? lerp(R3.spinVel, 0.0034, 0.02) : R3.spinVel*0.94;
+    }
+    R3.renderer.render(R3.scene, R3.camera);
+  }
+}
+
+/* ================= init ================= */
+addEventListener('resize', ()=>{
+  resize2d();
+  if(R3){
+    R3.renderer.setSize(innerWidth, innerHeight);
+    R3.camera.aspect = innerWidth/innerHeight;
+    R3.camera.updateProjectionMatrix();
+    if(state.mode==='rolled'){
+      const yaw = R3.outer.rotation.y;
+      applyRollPose(1);
+      R3.outer.rotation.y = yaw;
+    }
+  }
+});
+
+resize2d();
+rebuild();
+txt.focus();
+requestAnimationFrame(loop);
+
+/* dev hooks: ?test=fill | ?test=rolled | ?test=roll&t=0.4  (+ &w=단어 &yaw=1.5) */
+const qs = new URLSearchParams(location.search);
+if(qs.get('test')){
+  document.documentElement.classList.add('notrans');
+  state.text = txt.value = qs.get('w') || '김밥'; rebuild();
+  state.fills = state.fills.map((_,i)=>ING[i%ING.length].id);
+  state.pops = state.pops.map(()=>performance.now()-1000);
+  updateCount();
+  const m = qs.get('test');
+  if(m==='rolled' || m==='roll'){
+    buildScene();
+    const t = m==='rolled' ? 1 : parseFloat(qs.get('t')||'0.4');
+    document.body.dataset.mode='rolled'; state.mode='rolled';
+    updateBend(t); applyRollPose(t);
+    if(qs.get('yaw')) R3.outer.rotation.y = parseFloat(qs.get('yaw'));
+    R3.spinVel = 0; R3.lastTouch = 1e12;
+  }
+}
+</script>
+</body>
+</html>
